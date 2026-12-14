@@ -62,6 +62,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void DestroySession();
 
+	// 타이틀로 돌아왔을 때 세션 표시를 바로 끄고, 남아 있는 세션이 있으면 지웁니다.
+	void LeaveForMainMenu();
+
 	// ========== 호스트 이동 ==========
 
 	// 로비 맵을 listen으로 엽니다.

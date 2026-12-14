@@ -1665,6 +1665,12 @@ void UMainHUD::HideAIPlayerLoseUI()
 // ========== 승리/패배 위젯 표시 함수 ==========
 void UMainHUD::ShowVictoryWidget()
 {
+	if (bLocalVictoryShown)
+	{
+		return;
+	}
+	bLocalVictoryShown = true;
+
 	// 플레이어 승리 위젯 표시 + OpenPlayerWinUI 애니메이션 재생
 	if (PlayerWinPanel)
 	{

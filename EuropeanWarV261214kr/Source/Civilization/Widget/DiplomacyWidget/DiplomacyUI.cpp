@@ -492,6 +492,31 @@ void UDiplomacyUI::UpdateButtonStates()
 		SendGiftBtn->SetIsEnabled(bCanSendGift);
 	}
 
+	// 1대1은 전쟁과 호감도 -100으로 고정합니다. 외교 버튼은 켜지지 않습니다.
+	if (GameInstance && GameInstance->IsInMultiplayerSession())
+	{
+		if (DeclareWarBtn)
+		{
+			DeclareWarBtn->SetIsEnabled(false);
+		}
+		if (OfferPeaceBtn)
+		{
+			OfferPeaceBtn->SetIsEnabled(false);
+		}
+		if (OfferAllianceBtn)
+		{
+			OfferAllianceBtn->SetIsEnabled(false);
+		}
+		if (DenounceBtn)
+		{
+			DenounceBtn->SetIsEnabled(false);
+		}
+		if (SendGiftBtn)
+		{
+			SendGiftBtn->SetIsEnabled(false);
+		}
+	}
+
 	// StateWithMeTxt 업데이트 (외교 상태 표시)
 	if (StateWithMeTxt)
 	{

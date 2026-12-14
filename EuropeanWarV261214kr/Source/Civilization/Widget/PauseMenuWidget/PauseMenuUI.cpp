@@ -73,6 +73,45 @@ void UPauseMenuUI::NativeConstruct()
 	{
 		DeleteBtn->OnClicked.AddDynamic(this, &UPauseMenuUI::OnDeleteButtonClicked);
 	}
+
+	// 1대1에서는 저장, 슬롯 선택, 삭제를 누르지 못합니다.
+	if (UWorld* World = GetWorld())
+	{
+		if (USuperGameInstance* SuperGameInst = Cast<USuperGameInstance>(World->GetGameInstance()))
+		{
+			if (SuperGameInst->IsInMultiplayerSession())
+			{
+				if (SaveBtn)
+				{
+					SaveBtn->SetIsEnabled(false);
+				}
+				if (SaveSlot1Btn)
+				{
+					SaveSlot1Btn->SetIsEnabled(false);
+				}
+				if (SaveSlot2Btn)
+				{
+					SaveSlot2Btn->SetIsEnabled(false);
+				}
+				if (SaveSlot3Btn)
+				{
+					SaveSlot3Btn->SetIsEnabled(false);
+				}
+				if (SaveSlot4Btn)
+				{
+					SaveSlot4Btn->SetIsEnabled(false);
+				}
+				if (SaveSlot5Btn)
+				{
+					SaveSlot5Btn->SetIsEnabled(false);
+				}
+				if (DeleteBtn)
+				{
+					DeleteBtn->SetIsEnabled(false);
+				}
+			}
+		}
+	}
 }
 
 void UPauseMenuUI::OnSaveButtonClicked()

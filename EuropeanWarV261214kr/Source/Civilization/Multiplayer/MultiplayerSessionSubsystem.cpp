@@ -76,6 +76,23 @@ void UMultiplayerSessionSubsystem::DestroySession()
 	StartDestroySession();
 }
 
+void UMultiplayerSessionSubsystem::LeaveForMainMenu()
+{
+	bCreateAfterDestroy = false;
+	bJoinAfterDestroy = false;
+	bIsHostingSession = false;
+	bIsMultiplayerSession = false;
+	ApplyLocalPlayerIndex(0);
+
+	const IOnlineSessionPtr SessionInterface = GetSessionInterface();
+	if (!SessionInterface.IsValid() || !SessionInterface->GetNamedSession(NAME_GameSession))
+	{
+		return;
+	}
+
+	StartDestroySession();
+}
+
 void UMultiplayerSessionSubsystem::ApplyLocalPlayerIndex(int32 Index)
 {
 	if (USuperGameInstance* GameInstance = Cast<USuperGameInstance>(GetGameInstance()))

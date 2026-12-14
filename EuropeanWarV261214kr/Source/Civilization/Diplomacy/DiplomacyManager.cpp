@@ -24,6 +24,18 @@ bool UDiplomacyManager::IsLocalPlayerInvolved(int32 FromPlayerId, int32 ToPlayer
 	return FromPlayerId == LocalPlayerIndex || ToPlayerId == LocalPlayerIndex;
 }
 
+bool UDiplomacyManager::IsMultiplayerWarLocked() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (USuperGameInstance* GameInstance = Cast<USuperGameInstance>(World->GetGameInstance()))
+		{
+			return GameInstance->IsInMultiplayerSession();
+		}
+	}
+	return false;
+}
+
 void UDiplomacyManager::Initialize(int32 NumPlayers)
 {
 	PlayerCount = NumPlayers;
@@ -53,6 +65,17 @@ void UDiplomacyManager::Initialize(int32 NumPlayers)
 		}
 	}
 
+	// 1대1은 슬롯 0과 1을 전쟁으로 고정합니다. 이후 평화·동맹으로 바꾸지 않습니다.
+	if (IsMultiplayerWarLocked())
+	{
+		FDiplomacyPairKey HumanPairKey(0, 1);
+		if (FDiplomacyPairState* HumanPairState = PairStates.Find(HumanPairKey))
+		{
+			HumanPairState->Status = EDiplomacyStatusType::War;
+			HumanPairState->LastWarRound = 1;
+		}
+	}
+
 	// 방향성 호감도 초기화 (자기 자신은 제외, 기본 0)
 	for (int32 FromPlayer = 0; FromPlayer < NumPlayers; ++FromPlayer)
 	{
@@ -67,6 +90,13 @@ void UDiplomacyManager::Initialize(int32 NumPlayers)
 
 			ToMap.Add(ToPlayer, 0);
 		}
+	}
+
+	// 1대1 호감도는 양쪽 모두 -100으로 고정합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		Attitudes.FindOrAdd(0).Add(1, -100);
+		Attitudes.FindOrAdd(1).Add(0, -100);
 	}
 }
 
@@ -144,6 +174,12 @@ bool UDiplomacyManager::DeclareWar(int32 PlayerA, int32 PlayerB, int32 CurrentRo
 
 bool UDiplomacyManager::MakePeace(int32 PlayerA, int32 PlayerB, int32 CurrentRound)
 {
+	// 1대1은 전쟁을 유지합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return false;
+	}
+
 	// 자기 자신과의 평화 체결은 의미 없으므로 무시
 	if (PlayerA == PlayerB || PlayerA < 0 || PlayerB < 0 || PlayerA >= PlayerCount || PlayerB >= PlayerCount)
 	{
@@ -186,6 +222,12 @@ bool UDiplomacyManager::MakePeace(int32 PlayerA, int32 PlayerB, int32 CurrentRou
 
 bool UDiplomacyManager::MakeAlliance(int32 PlayerA, int32 PlayerB, int32 CurrentRound)
 {
+	// 1대1은 전쟁을 유지합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return false;
+	}
+
 	// 자기 자신과의 동맹은 의미 없으므로 무시
 	if (PlayerA == PlayerB || PlayerA < 0 || PlayerB < 0 || PlayerA >= PlayerCount || PlayerB >= PlayerCount)
 	{
@@ -236,6 +278,12 @@ void UDiplomacyManager::OnRoundStarted(int32 CurrentRound)
 	LastProcessedRound = CurrentRound;
 	CachedCurrentRound = CurrentRound;
 
+	// 1대1은 전쟁으로 고정되어 동맹 만료로 평화가 되지 않습니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return;
+	}
+
 	// 동맹 만료 정리 (10라운드 지난 동맹은 자동으로 만료)
 	for (TPair<FDiplomacyPairKey, FDiplomacyPairState>& Pair : PairStates)
 	{
@@ -271,6 +319,12 @@ int32 UDiplomacyManager::GetAttitude(int32 FromPlayerId, int32 ToPlayerId) const
 		return 0;
 	}
 
+	// 1대1 호감도는 -100으로 고정합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return -100;
+	}
+
 	const TMap<int32, int32>* ToMapPtr = Attitudes.Find(FromPlayerId);
 	if (!ToMapPtr)
 	{
@@ -301,6 +355,12 @@ void UDiplomacyManager::SetAttitude(int32 FromPlayerId, int32 ToPlayerId, int32 
 		return;
 	}
 
+	// 1대1 호감도는 -100으로 고정합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return;
+	}
+
 	// -100 ~ +100 범위로 클램프
 	const int32 ClampedScore = FMath::Clamp(NewScore, -100, 100);
 
@@ -324,6 +384,12 @@ void UDiplomacyManager::AddAttitude(int32 FromPlayerId, int32 ToPlayerId, int32 
 		return;
 	}
 
+	// 1대1 호감도는 -100으로 고정합니다.
+	if (IsMultiplayerWarLocked())
+	{
+		return;
+	}
+
 	// Attitudes[FromPlayerId][ToPlayerId]에 직접 접근
 	TMap<int32, int32>& ToMap = Attitudes.FindOrAdd(FromPlayerId);
 	int32& ScoreRef = ToMap.FindOrAdd(ToPlayerId);
@@ -343,6 +409,19 @@ int32 UDiplomacyManager::IssueAction(const FDiplomacyAction& Action)
 	if (Action.FromPlayerId == Action.ToPlayerId)
 	{
 		return -1;
+	}
+
+	// 1대1에서는 외교 상태를 바꾸는 행동과 선물·비난을 받지 않습니다.
+	if (IsMultiplayerWarLocked())
+	{
+		if (Action.Action == EDiplomacyActionType::DeclareWar
+			|| Action.Action == EDiplomacyActionType::OfferPeace
+			|| Action.Action == EDiplomacyActionType::OfferAlliance
+			|| Action.Action == EDiplomacyActionType::Denounce
+			|| Action.Action == EDiplomacyActionType::SendGift)
+		{
+			return -1;
+		}
 	}
 
 	// ========== 생존 확인 (패배한 플레이어와는 외교 불가) ==========

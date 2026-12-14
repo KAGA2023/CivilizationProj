@@ -15,7 +15,7 @@ void UMainMenuUI::NativeConstruct()
 
 	if (USuperGameInstance* SuperGameInst = Cast<USuperGameInstance>(GetGameInstance()))
 	{
-		SuperGameInst->ResetLocalPlayerToSinglePlayer();
+		SuperGameInst->ResetStateForMainMenu();
 	}
 
 	// 버튼 클릭 이벤트 바인딩

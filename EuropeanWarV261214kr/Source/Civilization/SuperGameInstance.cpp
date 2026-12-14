@@ -3,8 +3,12 @@
 
 #include "SuperGameInstance.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Engine/NetDriver.h"
+#include "Containers/Ticker.h"
 #include "UObject/SoftObjectPath.h"
 #include "World/WorldComponent.h"
 #include "Unit/UnitManager.h"
@@ -15,6 +19,7 @@
 #include "SuperPlayerState.h"
 #include "SaveLoad/SaveLoadManager.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Widget/MainHUD.h"
 
 USuperGameInstance::USuperGameInstance()
 {
@@ -25,6 +30,25 @@ USuperGameInstance::USuperGameInstance()
 void USuperGameInstance::Init()
 {
 	Super::Init();
+
+	// 저장된 설정이 프레임 제한 0(무제한)과 수직 동기화 끄기로 프로젝트 상한을 덮어씁니다.
+	// 에디터 실행과 exe가 같은 게임 인스턴스를 타므로 여기서 60프레임과 수직 동기화로 맞춥니다.
+	if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings())
+	{
+		const bool bNeedsSave = !Settings->IsVSyncEnabled() || !FMath::IsNearlyEqual(Settings->GetFrameRateLimit(), 60.f);
+		Settings->SetVSyncEnabled(true);
+		Settings->SetFrameRateLimit(60.f);
+		Settings->ApplyNonResolutionSettings();
+		if (bNeedsSave)
+		{
+			Settings->SaveSettings();
+		}
+	}
+
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().AddUObject(this, &USuperGameInstance::HandleNetworkFailure);
+	}
 
 	// 국가 데이터 테이블 로드
 	if (!CountryDataTable)
@@ -54,6 +78,57 @@ void USuperGameInstance::OpenLevel(TSoftObjectPtr<UWorld> newLevel)
 	}
 	UGameplayStatics::OpenLevel(this, TEXT("Loading"));
 	OldLevel = TargetLevel;
+}
+
+void USuperGameInstance::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	(void)NetDriver;
+	(void)ErrorString;
+
+	if (!World || World->GetNetMode() != NM_Client)
+	{
+		return;
+	}
+
+	if (FailureType != ENetworkFailure::ConnectionLost
+		&& FailureType != ENetworkFailure::ConnectionTimeout
+		&& FailureType != ENetworkFailure::FailureReceived)
+	{
+		return;
+	}
+
+	if (!World->GetMapName().Contains(TEXT("InGame")) || bStayAfterHostDisconnect)
+	{
+		return;
+	}
+
+	// 이 콜백은 엔진보다 먼저 호출됩니다. 엔진이 메인 메뉴 이동을 예약한 뒤 취소합니다.
+	bStayAfterHostDisconnect = true;
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &USuperGameInstance::StayAfterHostDisconnect));
+}
+
+bool USuperGameInstance::StayAfterHostDisconnect(float DeltaTime)
+{
+	(void)DeltaTime;
+
+	UWorld* World = GetWorld();
+	if (GEngine && World)
+	{
+		if (World->GetNetDriver())
+		{
+			GEngine->ShutdownWorldNetDriver(World);
+		}
+		if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
+		{
+			Context->TravelURL.Empty();
+		}
+	}
+
+	if (ASuperPlayerState* LocalState = GetLocalPlayerState())
+	{
+		LocalState->OnPlayerVictoryDelegate.Broadcast();
+	}
+	return false;
 }
 
 void USuperGameInstance::SetWorldConfig(const FWorldConfig& NewSettings)
@@ -300,6 +375,86 @@ void USuperGameInstance::ResetLocalPlayerToSinglePlayer()
 	LocalPlayerIndex = 0;
 }
 
+void USuperGameInstance::ResetStateForMainMenu()
+{
+	ResetLocalPlayerToSinglePlayer();
+	bStayAfterHostDisconnect = false;
+	bIsLoadingFromMainMenu = false;
+	PendingLoadSlotIndex = 0;
+	PendingLoadData = FGameSaveData();
+	bIsTilePurchaseMode = false;
+	IncomingNetworkWorldTiles.Empty();
+	IncomingNetworkCityHexes.Empty();
+
+	for (ASuperPlayerState* PlayerState : PlayerStates)
+	{
+		if (IsValid(PlayerState))
+		{
+			PlayerState->Destroy();
+		}
+	}
+	PlayerStates.Empty();
+
+	if (IsValid(GeneratedWorldComponent))
+	{
+		ClearGeneratedWorldComponent();
+	}
+	else
+	{
+		GeneratedWorldComponent = nullptr;
+	}
+
+	if (IsValid(UnitManager))
+	{
+		ClearUnitManager();
+	}
+	else
+	{
+		UnitManager = nullptr;
+	}
+
+	if (IsValid(FacilityManager))
+	{
+		ClearFacilityManager();
+	}
+	else
+	{
+		FacilityManager = nullptr;
+	}
+
+	if (IsValid(BorderManager))
+	{
+		ClearBorderManager();
+	}
+	else
+	{
+		BorderManager = nullptr;
+	}
+
+	if (IsValid(DiplomacyManager))
+	{
+		ClearDiplomacyManager();
+	}
+	else
+	{
+		DiplomacyManager = nullptr;
+	}
+
+	if (IsValid(AIPlayerManager))
+	{
+		ClearAIPlayerManager();
+	}
+	else
+	{
+		AIPlayerManager = nullptr;
+	}
+
+	if (UMultiplayerSessionSubsystem* SessionSubsystem = GetSubsystem<UMultiplayerSessionSubsystem>())
+	{
+		SessionSubsystem->LeaveForMainMenu();
+	}
+}
+
 ASuperPlayerState* USuperGameInstance::GetLocalPlayerState() const
 {
 	return GetPlayerState(LocalPlayerIndex);
@@ -372,10 +527,15 @@ void USuperGameInstance::CreateAllPlayerStates()
 
 void USuperGameInstance::EnsureAllPlayerStates()
 {
-	if (GetPlayerStateCount() > 0)
+	for (ASuperPlayerState* PlayerState : PlayerStates)
 	{
-		return;
+		if (IsValid(PlayerState))
+		{
+			return;
+		}
 	}
+
+	PlayerStates.Empty();
 	CreateAllPlayerStates();
 }
 

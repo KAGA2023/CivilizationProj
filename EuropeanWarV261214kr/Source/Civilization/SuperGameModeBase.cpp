@@ -885,6 +885,24 @@ void ASuperGameModeBase::PostLogin(APlayerController* NewPlayer)
 	Super::PostLogin(NewPlayer);
 }
 
+void ASuperGameModeBase::Logout(AController* Exiting)
+{
+	const bool bRemotePlayerLeft = Exiting && !Exiting->IsLocalController();
+	Super::Logout(Exiting);
+
+	// 1대1에서 참가자가 나가면 호스트에게 싱글과 같은 승리 창을 띄웁니다.
+	if (!bRemotePlayerLeft || bVictoryDeclared || !GetGameState<ASuperGameState>())
+	{
+		return;
+	}
+
+	USuperGameInstance* GameInstance = Cast<USuperGameInstance>(GetGameInstance());
+	if (GameInstance && GameInstance->IsInMultiplayerSession())
+	{
+		OnPlayerVictory(0);
+	}
+}
+
 void ASuperGameModeBase::CreateAllPlayerStates()
 {
 	if (USuperGameInstance* GameInstance = Cast<USuperGameInstance>(GetGameInstance()))

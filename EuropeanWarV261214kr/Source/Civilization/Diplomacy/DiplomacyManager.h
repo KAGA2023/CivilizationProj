@@ -132,4 +132,7 @@ public:
 
 	// 이 기기의 슬롯이 발신 또는 수신이면 true입니다. 싱글에서는 슬롯 0입니다.
 	bool IsLocalPlayerInvolved(int32 FromPlayerId, int32 ToPlayerId) const;
+
+	// 1대1이면 전쟁·평화·동맹 변경을 막습니다.
+	bool IsMultiplayerWarLocked() const;
 };

@@ -20,6 +20,9 @@ public:
 	USuperGameInstance();
 	virtual void Init() override;
 
+	// 호스트가 끊기면 참가자를 인게임에 남기고 승리 창을 엽니다.
+	void HandleNetworkFailure(UWorld* World, class UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+
 	// ========== 레벨 이동 ==========
 
 	// 로딩 맵을 거쳐 이동할 타겟 레벨
@@ -260,6 +263,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player Management")
 	void ResetLocalPlayerToSinglePlayer();
 
+	// 타이틀에 도착하면 이전 판의 플레이어, 월드, 세션 표시를 비웁니다. 싱글·로드·멀티가 같은 경로입니다.
+	void ResetStateForMainMenu();
+
 	// 이 기기에 해당하는 문명 플레이어 스테이트를 반환합니다.
 	UFUNCTION(BlueprintCallable, Category = "Player Management")
 	class ASuperPlayerState* GetLocalPlayerState() const;
@@ -275,7 +281,7 @@ public:
 	// 모든 문명 플레이어 스테이트를 지우고 다시 만듭니다. 호스트 GameMode가 호출합니다.
 	void CreateAllPlayerStates();
 
-	// 배열이 비어 있을 때만 생성합니다. 참가자 로딩처럼 GameMode가 없을 때 씁니다.
+	// 유효한 플레이어가 없을 때만 생성합니다. 참가자 로딩처럼 GameMode가 없을 때 씁니다.
 	void EnsureAllPlayerStates();
 
 	// 문명 플레이어 스테이트 배열만 비웁니다.
@@ -346,4 +352,10 @@ private:
 	// 이 기기의 문명 슬롯. 싱글/호스트=0, 1v1 참가자=1.
 	UPROPERTY()
 	int32 LocalPlayerIndex = 0;
+
+	// 호스트가 끊긴 뒤 참가자를 인게임에 남기는 처리를 한 번만 합니다.
+	bool bStayAfterHostDisconnect = false;
+
+	// 엔진이 메인 메뉴 이동을 예약한 뒤에 그 이동을 취소하고 승리 창을 엽니다.
+	bool StayAfterHostDisconnect(float DeltaTime);
 };

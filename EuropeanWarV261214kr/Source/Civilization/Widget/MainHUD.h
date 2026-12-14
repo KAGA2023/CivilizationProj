@@ -400,6 +400,9 @@ protected:
 	UFUNCTION()
 	void RefreshOpenResearchUI();
 
+	// 승리 창을 한 번만 엽니다.
+	bool bLocalVictoryShown = false;
+
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void NativeDestruct() override;
